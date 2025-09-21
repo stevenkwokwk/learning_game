@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tense Blaster — Balloon Pop (Present • Past • Future)</title>
+<style>
+  :root{
+    --bg:#0f172a; /* slate-900 */
+    --panel:#111827; /* gray-900 */
+    --accent:#22c55e; /* green-500 */
+    --ink:#e5e7eb; /* gray-200 */
+    --muted:#94a3b8; /* slate-400 */
+    --miss:#ef4444; /* red-500 */
+    --present:#60a5fa; /* blue-400 */
+    --past:#f59e0b; /* amber-500 */
+    --future:#a78bfa; /* violet-400 */
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;}
+  body{ margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial;
+    background:linear-gradient(180deg,#0b1226,#0f172a 30%,#0b1226); color:var(--ink);
+    display:flex; flex-direction:column; align-items:stretch; gap:12px; padding:16px; }
+  h1{margin:8px 0 4px; font-size:clamp(20px,3vw,28px); text-align:center}
+  .hud{display:flex; gap:12px; align-items:center; flex-wrap:wrap; justify-content:center}
+  .pill{background:#111827; border:1px solid #1f2937; padding:6px 10px; border-radius:999px; font-size:14px}
+  .btn{border:0; padding:10px 14px; border-radius:10px; cursor:pointer; font-weight:600; color:#0b1226; transition:transform .05s ease}
+  .btn:active{transform:translateY(1px)}
+  .panel{background:var(--panel); border:1px solid #1f2937; border-radius:14px; padding:10px 12px;}
+  #gameWrapper{display:flex; flex-direction:column; align-items:center; gap:10px;}
+  #stage{position:relative; width:100%;}
+  canvas{display:block; width:100%; height:60vh; max-height:calc(100vh - 200px); background:linear-gradient(180deg,#0b1226 0%, #0b1328 50%, #0b1226 100%); border-radius:16px; box-shadow:0 8px 24px rgba(0,0,0,.35); border:1px solid #1f2937; touch-action: none;}
+  #overlay{position:absolute; inset:0; display:none; align-items:center; justify-content:center; pointer-events:none;}
+  .card{max-width:840px; background:#0b1226; border:1px solid #1f2937; padding:18px; border-radius:14px; box-shadow:0 10px 30px rgba(0,0,0,.5); text-align:center}
+  .card h2{margin:0 0 6px}
+  .kbd{display:inline-block; padding:2px 8px; border:1px solid #1f2937; border-radius:6px; background:#0f172a; color:var(--ink); font-weight:600}
+  #notice{min-height:20px; font-weight:700; text-align:center}
+  .good{color:var(--accent)}
+  .bad{color:var(--miss)}
+  .hint{color:var(--muted); font-size:14px}
+  .footer{font-size:12px; color:var(--muted); text-align:center}
+  .control-row{display:flex; gap:12px; align-items:center; flex-wrap:wrap; justify-content:center}
+  select, input[type=range]{background:#0f172a; color:var(--ink); border:1px solid #1f2937; border-radius:8px; padding:6px 8px}
+  label{font-size:14px; color:var(--muted)}
+  .bigbtn{font-size:18px; padding:12px 16px; border-radius:12px; margin:6px; color:#0b1226}
+</style>
+</head>
+<body>
+  <h1>🎈 Tense Blaster — Balloon Pop</h1>
+  <div id="topHUD" class="hud">
+    <div class="pill">Correct: <span id="correctCount">0</span></div>
+    <div class="pill">Missed: <span id="missedCount">0</span></div>
+    <div class="pill">Incorrect: <span id="incorrectCount">0</span></div>
+    <div class="pill">Lives: <span id="lives">3</span> ❤️</div>
+    <div class="pill">Level: <span id="level">1</span></div>
+    <div class="pill">Time: <span id="timeLeft">60</span>s</div>
+    <div class="pill">Practice: <strong id="practiceLabel">—</strong> <span id="practiceDot" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#555;margin-left:6px"></span></div>
+  </div>
+
+  <div id="gameWrapper" class="panel">
+    <div id="stage">
+      <canvas id="game" width="760" height="520" aria-label="Balloon pop game area"></canvas>
+      <div id="overlay" role="dialog" aria-live="polite"></div>
+    </div>
+
+    <div id="bottomHUD" class="hud" style="justify-content:center; gap:8px; flex-wrap:wrap;">
+      <div class="panel control-row">
+        <label for="speedControl">Falling speed: <span id="speedVal">1.0×</span></label>
+        <input type="range" id="speedControl" min="0.5" max="2.5" step="0.1" value="1.0" />
+      </div>
+
+      <div class="panel control-row">
+        <button class="btn" id="restartBtn" style="background:#34d399">Menu</button>
+        <button class="btn" id="pauseBtn" style="background:#fde68a">Pause</button>
+        <button class="btn" id="fullscreenBtn" style="background:#60a5fa">Fullscreen</button>
+      </div>
+    </div>
+
+    <div id="notice"></div>
+    <div class="footer">Tap or click balloons that match the chosen tense. Target-tense balloons that reach the ground cost a life. Each round lasts <strong>1 minute</strong>.</div>
+  </div>
+
+<script>
+// -------------------- Data (present, past, future) --------------------
+const triples = [
+  {present:"I walk to school.", past:"I walked to school.", future:"I will walk to school."},
+  {present:"She plays the piano.", past:"She played the piano.", future:"She will play the piano."},
+  {present:"They eat breakfast.", past:"They ate breakfast.", future:"They will eat breakfast."},
+  {present:"We watch TV.", past:"We watched TV.", future:"We will watch TV."},
+  {present:"He runs fast.", past:"He ran fast.", future:"He will run fast."},
+  {present:"I have a dog.", past:"I had a dog.", future:"I will have a dog."},
+  {present:"She is happy.", past:"She was happy.", future:"She will be happy."},
+  {present:"We go to the park.", past:"We went to the park.", future:"We will go to the park."},
+  {present:"They do their homework.", past:"They did their homework.", future:"They will do their homework."},
+  {present:"He writes a letter.", past:"He wrote a letter.", future:"He will write a letter."},
+  {present:"I make a cake.", past:"I made a cake.", future:"I will make a cake."},
+  {present:"She sees a bird.", past:"She saw a bird.", future:"She will see a bird."},
+  {present:"We build a den.", past:"We built a den.", future:"We will build a den."},
+  {present:"He brings a ball.", past:"He brought a ball.", future:"He will bring a ball."},
+  {present:"They think hard.", past:"They thought hard.", future:"They will think hard."},
+  {present:"I take the bus.", past:"I took the bus.", future:"I will take the bus."},
+  {present:"She teaches maths.", past:"She taught maths.", future:"She will teach maths."},
+  {present:"We keep a diary.", past:"We kept a diary.", future:"We will keep a diary."},
+  {present:"He draws a map.", past:"He drew a map.", future:"He will draw a map."},
+  {present:"They find a clue.", past:"They found a clue.", future:"They will find a clue."},
+  {present:"I read a book.", past:"I read a book yesterday.", future:"I will read a book."},
+  {present:"She swims in the pool.", past:"She swam in the pool.", future:"She will swim in the pool."},
+  {present:"They fly kites.", past:"They flew kites.", future:"They will fly kites."},
+  {present:"We buy snacks.", past:"We bought snacks.", future:"We will buy snacks."},
+  {present:"He comes early.", past:"He came early.", future:"He will come early."},
+  {present:"I drink water.", past:"I drank water.", future:"I will drink water."},
+  {present:"She sleeps well.", past:"She slept well.", future:"She will sleep well."},
+  {present:"They speak softly.", past:"They spoke softly.", future:"They will speak softly."},
+  {present:"We meet our friends.", past:"We met our friends.", future:"We will meet our friends."},
+  {present:"He gives a gift.", past:"He gave a gift.", future:"He will give a gift."},
+  {present:"I drive slowly.", past:"I drove slowly.", future:"I will drive slowly."},
+  {present:"She rides a bike.", past:"She rode a bike.", future:"She will ride a bike."},
+  {present:"They sing a song.", past:"They sang a song.", future:"They will sing a song."},
+  {present:"We choose a book.", past:"We chose a book.", future:"We will choose a book."},
+  {present:"He begins work.", past:"He began work.", future:"He will begin work."},
+  {present:"I feel fine.", past:"I felt fine.", future:"I will feel fine."},
+  {present:"She holds the rope.", past:"She held the rope.", future:"She will hold the rope."},
+  {present:"They leave early.", past:"They left early.", future:"They will leave early."},
+  {present:"We put the books away.", past:"We put the books away.", future:"We will put the books away."},
+  {present:"He says hello.", past:"He said hello.", future:"He will say hello."},
+  {present:"I send a letter.", past:"I sent a letter.", future:"I will send a letter."},
+  {present:"She shows the way.", past:"She showed the way.", future:"She will show the way."},
+  {present:"They sit down.", past:"They sat down.", future:"They will sit down."},
+  {present:"We stand up.", past:"We stood up.", future:"We will stand up."},
+  {present:"He tells a story.", past:"He told a story.", future:"He will tell a story."},
+  {present:"I wear a hat.", past:"I wore a hat.", future:"I will wear a hat."},
+  {present:"She wins the race.", past:"She won the race.", future:"She will win the race."},
+  {present:"They pay the bill.", past:"They paid the bill.", future:"They will pay the bill."},
+  {present:"We catch the bus.", past:"We caught the bus.", future:"We will catch the bus."},
+  {present:"He cuts the paper.", past:"He cut the paper.", future:"He will cut the paper."},
+  {present:"I fall down.", past:"I fell down.", future:"I will fall down."},
+  {present:"She hears a sound.", past:"She heard a sound.", future:"She will hear a sound."},
+  {present:"They hit the ball.", past:"They hit the ball.", future:"They will hit the ball."}
+];
+
+// Map every sentence to its three forms (for hints)
+const formMap = {}; for(const t of triples){ formMap[t.present]=t; formMap[t.past]=t; formMap[t.future]=t; }
+
+// -------------------- Game State --------------------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let DPR = window.devicePixelRatio || 1;
+let CW = canvas.clientWidth; // CSS width
+let CH = canvas.clientHeight; // CSS height
+
+let running = false, paused = false;
+let lives = 3, level = 1;
+let practiceTense = null; // 'present' | 'past' | 'future'
+let speedFactor = 1.0; // adjustable falling speed multiplier
+
+let correctCount = 0, missedCount = 0, incorrectCount = 0; // NEW counters
+let score = 0; // used internally for level ramp (mirrors correctCount)
+
+let balloons = []; // {text,label,cx,y,vyBase,rad}
+let lastSpawn = 0;
+let baseSpawnEvery = 1600; // ms at level 1
+let spawnEvery = baseSpawnEvery;
+let lastTime = 0;
+
+// Timer (1 minute)
+let gameTimeMs = 60000;
+let remainingMs = gameTimeMs;
+
+const overlay = document.getElementById('overlay');
+const correctEl = document.getElementById('correctCount');
+const missedEl = document.getElementById('missedCount');
+const incorrectEl = document.getElementById('incorrectCount');
+const livesEl = document.getElementById('lives');
+const levelEl = document.getElementById('level');
+const timeEl = document.getElementById('timeLeft');
+const noticeEl = document.getElementById('notice');
+const speedControl = document.getElementById('speedControl');
+const speedValEl = document.getElementById('speedVal');
+const restartBtn = document.getElementById('restartBtn');
+const pauseBtn = document.getElementById('pauseBtn');
+const fullscreenBtn = document.getElementById('fullscreenBtn');
+const practiceLabel = document.getElementById('practiceLabel');
+const practiceDot = document.getElementById('practiceDot');
+
+// -------------------- Responsive Canvas --------------------
+function resizeCanvas(){
+  const topH = document.getElementById('topHUD').offsetHeight + document.querySelector('h1').offsetHeight + 24;
+  const bottomH = document.getElementById('bottomHUD').offsetHeight + document.querySelector('.footer').offsetHeight + 24;
+  const availH = Math.max(320, window.innerHeight - topH - bottomH);
+  const availW = Math.max(480, window.innerWidth - 32);
+  canvas.style.width = availW + 'px';
+  canvas.style.height = availH + 'px';
+  CW = availW; CH = availH;
+  DPR = window.devicePixelRatio || 1;
+  canvas.width = Math.floor(CW * DPR);
+  canvas.height = Math.floor(CH * DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+window.addEventListener('resize', resizeCanvas);
+
+// -------------------- Menu & Flow --------------------
+function showMenu(){
+  running = false; paused = false; practiceTense = null; updatePracticeVisuals();
+  overlay.style.display = 'flex'; overlay.style.pointerEvents = 'auto';
+  overlay.innerHTML = `
+    <div class="card">
+      <h2>Choose a tense to practise</h2>
+      <p>Pop (click/tap) the balloons that match your chosen tense.</p>
+      <div style="margin:10px 0 14px;">
+        <button class="bigbtn" style="background:var(--present)" onclick="startGame('present')">Practise Present</button>
+        <button class="bigbtn" style="background:var(--past)" onclick="startGame('past')">Practise Past</button>
+        <button class="bigbtn" style="background:var(--future)" onclick="startGame('future')">Practise Future</button>
+      </div>
+      <p class="hint">Clues: <em>usually, every day</em> → present • <em>yesterday, last week</em> → past • <em>tomorrow, next</em> → future (will + verb)</p>
+    </div>`;
+}
+
+function resetCounters(){ correctCount=0; missedCount=0; incorrectCount=0; score=0; updateHUD(); }
+
+function startGame(tense){
+  practiceTense = tense; updatePracticeVisuals();
+  lives = 3; level = 1; resetCounters();
+  balloons = [];
+  lastSpawn = 0; lastTime = 0; spawnEvery = baseSpawnEvery;
+  remainingMs = gameTimeMs;
+  running = true; paused = false;
+  overlay.innerHTML = ''; overlay.style.display = 'none'; overlay.style.pointerEvents = 'none';
+  requestAnimationFrame(loop);
+}
+
+function pauseGame(){ paused = !paused; if(!paused && running) requestAnimationFrame(loop); }
+
+function endGame(reason='time'){
+  running = false;
+  overlay.style.display = 'flex'; overlay.style.pointerEvents = 'auto';
+  overlay.innerHTML = `
+    <div class="card">
+      <h2>Game Over</h2>
+      <p>${reason==='time'?'Time up!':'No lives left!'}</p>
+      <p><strong>Correct:</strong> ${correctCount} • <strong>Missed:</strong> ${missedCount} • <strong>Incorrect:</strong> ${incorrectCount}</p>
+      <div style="margin-top:10px;">
+        <button class="bigbtn" style="background:var(--present)" onclick="startGame('present')">Practise Present</button>
+        <button class="bigbtn" style="background:var(--past)" onclick="startGame('past')">Practise Past</button>
+        <button class="bigbtn" style="background:var(--future)" onclick="startGame('future')">Practise Future</button>
+      </div>
+      <p class="hint">Play again or switch tense.</p>
+    </div>`;
+}
+
+// -------------------- Mechanics --------------------
+function updateHUD(){
+  correctEl.textContent = correctCount;
+  missedEl.textContent = missedCount;
+  incorrectEl.textContent = incorrectCount;
+  livesEl.textContent = lives;
+  levelEl.textContent = level;
+  timeEl.textContent = Math.max(0, Math.ceil(remainingMs/1000));
+}
+
+function spawnBalloon(){
+  const t = triples[Math.floor(Math.random()*triples.length)];
+  const r = Math.random();
+  const pick = r < 1/3 ? 'present' : (r < 2/3 ? 'past' : 'future');
+  const text = t[pick];
+  const label = pick;
+  ctx.font = 'bold 20px system-ui, Arial';
+  const w = ctx.measureText(text).width;
+  const rad = Math.min(180, Math.max(52, w/2 + 18));
+  const cx = Math.max(rad+10, Math.min(CW-rad-10, Math.random()*(CW - 2*(rad+10)) + rad+10));
+  const vyBase = (0.7 + Math.random()*0.6) + (level-1)*0.22;
+  balloons.push({ text, label, cx, y: -rad, vyBase, rad });
+}
+
+function popText(msg, good=true){
+  noticeEl.textContent = msg;
+  noticeEl.className = good ? 'good' : 'bad';
+  clearTimeout(popText._t);
+  popText._t = setTimeout(()=>{ noticeEl.textContent=''; }, 900);
+}
+
+function loop(ts){
+  if(!running) return;
+  if(paused){ requestAnimationFrame(loop); return; }
+  if(!lastTime) lastTime = ts; const dt = (ts-lastTime)/1000; lastTime = ts;
+
+  // Timer
+  remainingMs -= dt*1000; if(remainingMs <= 0){ updateHUD(); endGame('time'); return; }
+
+  // Spawns
+  if(ts - lastSpawn > spawnEvery){ spawnBalloon(); lastSpawn = ts; }
+
+  // Update positions
+  for(const b of balloons){ b.y += b.vyBase * speedFactor; }
+
+  // Check ground
+  for(let i=balloons.length-1;i>=0;i--){
+    const p = balloons[i];
+    if(p.y + p.rad > CH-20){
+      balloons.splice(i,1);
+      if(p.label === practiceTense){
+        missedCount++; lives--; popText('Missed a target!', false);
+        if(lives <= 0){ updateHUD(); endGame('lives'); return; }
+      }
+    }
+  }
+
+  // Difficulty ramp based on correctCount
+  const newLevel = Math.floor(correctCount/5) + 1;
+  if(newLevel !== level){ level = newLevel; spawnEvery = Math.max(700, baseSpawnEvery - (level-1)*130); }
+
+  // Draw
+  draw();
+  updateHUD();
+  requestAnimationFrame(loop);
+}
+
+function draw(){
+  ctx.clearRect(0,0,CW,CH);
+  // Ground line
+  ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, CH-20); ctx.lineTo(CW, CH-20); ctx.stroke();
+
+  // Balloons
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for(const p of balloons){
+    ctx.beginPath();
+    ctx.fillStyle = 'rgba(51,65,85,0.9)';
+    ctx.strokeStyle = 'rgba(31,41,55,1)';
+    ctx.lineWidth = 2;
+    ctx.arc(p.cx, p.y, p.rad, 0, Math.PI*2);
+    ctx.fill(); ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(p.cx, p.y + p.rad);
+    ctx.lineTo(p.cx, p.y + p.rad + 18);
+    ctx.strokeStyle = 'rgba(100,116,139,0.9)';
+    ctx.lineWidth = 1.5; ctx.stroke();
+
+    ctx.font = 'bold 18px system-ui, Arial';
+    ctx.fillStyle = '#e5e7eb';
+    wrapText(p.text, p.cx, p.y, p.rad*1.6, 20);
+  }
+}
+
+function wrapText(text, x, y, maxWidth, lineHeight){
+  const words = text.split(' ');
+  let line = '', lines = [];
+  for(let n=0;n<words.length;n++){
+    const test = line + (line? ' ':'') + words[n];
+    const metrics = ctx.measureText(test);
+    if(metrics.width > maxWidth && n>0){ lines.push(line); line = words[n]; }
+    else{ line = test; }
+  }
+  lines.push(line);
+  const totalHeight = lines.length * lineHeight;
+  let ty = y - totalHeight/2 + lineHeight/2;
+  for(const l of lines){ ctx.fillText(l, x, ty); ty += lineHeight; }
+}
+
+function updatePracticeVisuals(){
+  if(!practiceTense){ practiceLabel.textContent = '—'; practiceDot.style.background = '#555'; return; }
+  const label = practiceTense.charAt(0).toUpperCase()+practiceTense.slice(1);
+  practiceLabel.textContent = label;
+  const colorVar = practiceTense==='present'?'--present':(practiceTense==='past'?'--past':'--future');
+  practiceDot.style.background = getComputedStyle(document.documentElement).getPropertyValue(colorVar);
+}
+
+// -------------------- Input (click/tap to pop) --------------------
+canvas.addEventListener('pointerdown', (e)=>{
+  if(!running || paused) return;
+  const r = canvas.getBoundingClientRect();
+  const scaleX = CW / r.width, scaleY = CH / r.height;
+  const x = (e.clientX - r.left) * scaleX;
+  const y = (e.clientY - r.top) * scaleY;
+
+  for(let i=balloons.length-1;i>=0;i--){
+    const p = balloons[i];
+    const dx = x - p.cx, dy = y - p.y; if(dx*dx + dy*dy <= p.rad*p.rad){
+      const correct = (p.label === practiceTense);
+      if(correct){ correctCount++; score = correctCount; popText('✓ Correct!', true); }
+      else {
+        incorrectCount++; popText('✗ Incorrect', false);
+        const forms = formMap[p.text];
+        noticeEl.innerHTML = `Forms → Present: <em>${forms.present}</em> • Past: <em>${forms.past}</em> • Future: <em>${forms.future}</em>`;
+        noticeEl.className = 'hint';
+      }
+      balloons.splice(i,1); updateHUD();
+      break;
+    }
+  }
+});
+
+// -------------------- Controls --------------------
+restartBtn.addEventListener('click', ()=>{ showMenu(); });
+
+pauseBtn.addEventListener('click', ()=>{ pauseGame(); });
+
+fullscreenBtn.addEventListener('click', ()=>{
+  const el = document.documentElement; // whole page
+  if(!document.fullscreenElement){ el.requestFullscreen().catch(()=>{}); }
+  else { document.exitFullscreen().catch(()=>{}); }
+  setTimeout(resizeCanvas, 300);
+});
+
+speedControl.addEventListener('input', (e)=>{ speedFactor = parseFloat(e.target.value); speedValEl.textContent = speedFactor.toFixed(1) + '×'; });
+
+// Init
+resizeCanvas();
+showMenu();
+</script>
+</body>
+</html>
